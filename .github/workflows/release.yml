@@ -1,0 +1,110 @@
+# Builds the Windows app and publishes it on GitHub Releases when a version tag is pushed:
+#   git tag v0.2.0 && git push origin v0.2.0
+# A tag with a suffix (v0.2.0-beta.1, v0.2.0-rc.1) becomes a pre-release, which
+# the app's update notice ignores. Code signing (SignPath) runs only once it is
+# set up: see docs/SIGNING.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the release
+  actions: read # let SignPath download the unsigned files
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails and NSIS
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
+          choco install nsis -y --no-progress
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Set version from tag
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+          # Windows file versions and the installer only take numbers: 0.2.0-beta.1 -> 0.2.0.
+          # The full version still goes into the app (main.Version) and the file names.
+          $json = Get-Content wails.json -Raw -Encoding utf8 | ConvertFrom-Json
+          $json.info.productVersion = ($v -split '[-+]')[0]
+          $json | ConvertTo-Json -Depth 10 | Set-Content wails.json -Encoding utf8
+
+      - name: Build (portable exe + installer)
+        run: wails build -clean -nsis -ldflags "-X main.Version=${{ env.VERSION }}"
+
+      - name: Name the files
+        shell: pwsh
+        run: |
+          Move-Item build/bin/malongoBot.exe "build/bin/MalongoBot-$env:VERSION-portable.exe"
+          Get-ChildItem build/bin/*installer*.exe | Select-Object -First 1 | Move-Item -Destination "build/bin/MalongoBot-$env:VERSION-setup.exe"
+
+      # --- Code signing (off until the SIGNPATH_ORGANIZATION_ID variable exists) ---
+      - name: Upload the files to sign
+        id: unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: |
+            build/bin/MalongoBot-*-portable.exe
+            build/bin/MalongoBot-*-setup.exe
+
+      - name: Sign with SignPath (approve the request on signpath.io)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'MalongoBot' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600 # every release waits for a manual approval
+          output-artifact-directory: build/signed
+
+      - name: Use the signed files
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: Copy-Item build/signed/*.exe build/bin/ -Force
+
+      # --- Publish -------------------------------------------------------------
+      - name: Checksums and release notes
+        shell: pwsh
+        run: |
+          Push-Location build/bin
+          $sums = Get-ChildItem MalongoBot-*.exe | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $sums | Set-Content SHA256SUMS.txt -Encoding utf8
+          Pop-Location
+          $notes = Get-Content .github/release-notes.md -Raw -Encoding utf8
+          $notes = $notes.Replace('{{VERSION}}', $env:VERSION).Replace('{{SHA256}}', ($sums -join "`n"))
+          $notes | Set-Content build/release-notes.md -Encoding utf8
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/bin/MalongoBot-*-portable.exe
+            build/bin/MalongoBot-*-setup.exe
+            build/bin/SHA256SUMS.txt
+          body_path: build/release-notes.md
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
