@@ -93,7 +93,8 @@ jobs:
           $sums = Get-ChildItem MalongoBot-*.exe | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           }
-          $sums | Set-Content SHA256SUMS.txt -Encoding utf8
+          # LF line endings, so `sha256sum -c SHA256SUMS.txt` works too (Set-Content writes CRLF).
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS.txt", ($sums -join "`n") + "`n")
           Pop-Location
           $notes = Get-Content .github/release-notes.md -Raw -Encoding utf8
           $notes = $notes.Replace('{{VERSION}}', $env:VERSION).Replace('{{SHA256}}', ($sums -join "`n"))
