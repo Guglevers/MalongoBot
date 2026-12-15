@@ -5,6 +5,8 @@ import tailwindcss from "@tailwindcss/vite"
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  // desktop app loaded from disk: one bundle is fine
+  build: { chunkSizeWarningLimit: 2000 },
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

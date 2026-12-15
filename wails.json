@@ -1,6 +1,6 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "malongoBot",
+  "name": "MalongoBot",
   "outputfilename": "malongoBot",
   "frontend:install": "npm install",
   "frontend:build": "npm run build",
@@ -9,5 +9,12 @@
   "author": {
     "name": "Gustavo Pfleger Rebelo",
     "email": "gustavo.pr2005@aluno.ifsc.edu.br"
+  },
+  "info": {
+    "companyName": "MalongoBot",
+    "productName": "MalongoBot",
+    "productVersion": "0.1.0",
+    "copyright": "MalongoBot contributors",
+    "comments": "Timer de episódios peer-to-peer para canais de long play"
   }
 }

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>MalongoBot timer</title>
+<!--
+  OBS Browser Source: the room timer on a transparent background.
+  Query options: ?size=96 (font size in px)  &color=ffffff  &accent=f2a54a  &label=0 (hide the episode line)
+-->
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: var(--color); display: inline-block; padding: 8px 16px; }
+  #label { font-size: calc(var(--size) * 0.28); font-weight: 600; opacity: .85; text-shadow: 0 2px 6px rgba(0,0,0,.6); }
+  #clock { font-size: var(--size); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1;
+           text-shadow: 0 3px 10px rgba(0,0,0,.65); }
+  body.ended #clock { color: var(--accent); animation: pulse 1s ease-in-out infinite; }
+  body.paused #clock { opacity: .55; }
+  body.empty { visibility: hidden; }
+  @keyframes pulse { 50% { opacity: .55; } }
+</style>
+</head>
+<body class="empty">
+  <div id="label"></div>
+  <div id="clock">--:--</div>
+<script>
+  const q = new URLSearchParams(location.search)
+  const root = document.documentElement.style
+  root.setProperty('--size', (Number(q.get('size')) || 96) + 'px')
+  root.setProperty('--color', '#' + (q.get('color') || 'ffffff'))
+  root.setProperty('--accent', '#' + (q.get('accent') || 'f2a54a'))
+  if (q.get('label') === '0') document.getElementById('label').remove()
+
+  let state = null
+  const fmt = (ms) => {
+    const t = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60
+    const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0')
+    return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+  }
+  function render() {
+    if (!state) return
+    if (state.status === 'none') { document.body.className = 'empty'; return }
+    const running = state.status === 'running'
+    const left = running ? Math.min(state.durationMs, Math.max(0, state.endsAtLocal - Date.now())) : state.remainingMs
+    document.body.className = (running && left <= 0) ? 'ended' : state.status === 'paused' ? 'paused' : ''
+    document.getElementById('clock').textContent = fmt(left)
+    const label = document.getElementById('label')
+    if (label) label.textContent = state.episodeLabel || ''
+  }
+  setInterval(render, 200)
+
+  function connect() {
+    const es = new EventSource('/obs/events')
+    es.addEventListener('state', (e) => { state = JSON.parse(e.data); render() })
+    es.onerror = () => { es.close(); setTimeout(connect, 2000) }
+  }
+  connect()
+</script>
+</body>
+</html>

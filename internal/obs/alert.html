@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>MalongoBot alert</title>
+<!--
+  OBS Browser Source: the end-of-episode alert (logo + speech bubble), on a transparent background.
+  Size the source like the scene (e.g. 1920x1080); the alert shows in the bottom-left corner.
+  Query options: ?sound=1 (also play the room sound; enable "Control audio via OBS")
+                 &seconds=6  &scale=1  &test=1 (repeat a test alert every 8 s while positioning)
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; }
+  #alert { position: absolute; left: calc(28px * var(--scale)); bottom: calc(28px * var(--scale));
+           display: flex; align-items: flex-start; transform: translateY(140%); opacity: 0; }
+  #alert.show { animation: enter .55s cubic-bezier(.34,1.56,.64,1) forwards, float 1.4s ease-in-out .55s infinite; }
+  #alert.hide { animation: exit .42s ease-in forwards; }
+  #logo { width: auto; height: calc(170px * var(--scale)); max-width: calc(260px * var(--scale)); object-fit: contain;
+          filter: drop-shadow(0 6px 12px rgba(0,0,0,.35)); }
+  #bubble { position: relative; margin-left: calc(-6px * var(--scale)); margin-top: calc(40px * var(--scale));
+            background: #fff; border: calc(3px * var(--scale)) solid #1d1b22; border-radius: calc(16px * var(--scale));
+            padding: calc(10px * var(--scale)) calc(18px * var(--scale)); opacity: 0; transition: opacity .22s .38s; }
+  #alert.show #bubble { opacity: 1; }
+  #bubble::before { content: ""; position: absolute; left: calc(-14px * var(--scale)); top: 55%;
+                    border: calc(10px * var(--scale)) solid transparent; border-right: calc(14px * var(--scale)) solid #1d1b22; }
+  #title { font-size: calc(24px * var(--scale)); font-weight: 700; color: #1d1b22; white-space: nowrap; }
+  #subtitle { font-size: calc(16px * var(--scale)); color: #5a5663; white-space: nowrap; }
+  @keyframes enter { from { transform: translateY(140%); opacity: 0 } 30% { opacity: 1 } to { transform: translateY(0); opacity: 1 } }
+  @keyframes float { 50% { translate: 0 -6px } }
+  @keyframes exit { from { transform: translateY(0); opacity: 1 } to { transform: translateY(140%); opacity: 0 } }
+</style>
+</head>
+<body>
+  <div id="alert">
+    <img id="logo" alt="">
+    <div id="bubble"><div id="title"></div><div id="subtitle"></div></div>
+  </div>
+<script>
+  const q = new URLSearchParams(location.search)
+  const seconds = Number(q.get('seconds')) || 6
+  document.documentElement.style.setProperty('--scale', Number(q.get('scale')) || 1)
+  const el = document.getElementById('alert')
+  let hideTimer, doneTimer, ctx
+
+  function chime() {
+    ctx ??= new AudioContext()
+    const notes = [659.25, 880, 1108.73]
+    notes.forEach((f, i) => {
+      const t = ctx.currentTime + i * 0.16, o = ctx.createOscillator(), g = ctx.createGain()
+      o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.3, t + 0.01)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 1.25)
+    })
+  }
+
+  function show(a) {
+    clearTimeout(hideTimer); clearTimeout(doneTimer)
+    document.getElementById('logo').src = '/obs/media/' + (a.logoHash || 'default-logo')
+    document.getElementById('title').textContent = a.title || ''
+    document.getElementById('subtitle').textContent = a.subtitle || ''
+    el.className = ''
+    void el.offsetWidth // restart the animation
+    el.className = 'show'
+    hideTimer = setTimeout(() => { el.className = 'hide' }, seconds * 1000 - 420)
+    if (q.get('sound') === '1') {
+      if (a.soundHash) new Audio('/obs/media/' + a.soundHash).play().catch(chime)
+      else chime()
+    }
+  }
+
+  function connect() {
+    const es = new EventSource('/obs/events')
+    es.addEventListener('alert', (e) => show(JSON.parse(e.data)))
+    es.onerror = () => { es.close(); setTimeout(connect, 2000) }
+  }
+  connect()
+
+  if (q.get('test') === '1') {
+    const test = () => show({ title: 'O vídeo acabou!', subtitle: 'Teste do OBS' })
+    test(); setInterval(test, 8000)
+  }
+</script>
+</body>
+</html>
